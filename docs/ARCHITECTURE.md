@@ -67,7 +67,8 @@ riusare in futuro (CLI, plugin per GIMP o darktable).
 | `ops::control_point` | Maschere stile U-Point (posizione + colore originale + raggio) e regolazioni locali |
 | `ops::film` | Profili pellicola: risposta spettrale, curva tonale caratteristica, grana |
 | `ops::toning` | Viraggi (seppia, selenio, cianotipia…) e split toning, da luminanza di nuovo a RGB |
-| `ops::finishing` | Vignettatura, bordi bruciati, cornici |
+| `ops::crop` | Ritaglio di partenza: un rettangolo in frazioni della sorgente, prima di ogni altro stadio |
+| `ops::finishing` | Vignettatura (fatta), bordi bruciati e cornici (da fare) |
 | `pipeline` | Esecuzione della ricetta per stadi, con una cache per ogni stadio |
 | `preset` | Preset integrati e preset dell'utente: nome, categoria, ricetta parziale |
 
@@ -76,7 +77,7 @@ riusare in futuro (CLI, plugin per GIMP o darktable).
 L'ordine degli stadi è fisso, come in Silver Efex:
 
 ```
-RGB sorgente ──┬─► [1] Filtro / pellicola (RGB→L)
+RGB sorgente ─► [0] Ritaglio ──┬─► [1] Filtro / pellicola (RGB→L)
                │          │
                │          ▼
                │   [2] Regolazioni globali (tono, struttura)
@@ -99,10 +100,14 @@ RGB sorgente ──┬─► [1] Filtro / pellicola (RGB→L)
 
 Note:
 
+- Lo stadio 0 ritaglia la sorgente prima di tutto il resto: anteprima ed
+  esportazione ritagliano allo stesso modo, perché il rettangolo è in frazioni.
 - Gli stadi 1–4 lavorano su un'immagine di **luminanza a canale singolo**: un
   terzo dei dati rispetto all'RGB, quindi più veloce.
 - Lo stadio 3 riceve anche l'**RGB sorgente**, perché le maschere U-Point
   selezionano le zone in base al colore originale.
+- Lo stadio 6 lavora su RGB lineare, dopo il viraggio: muovere la vignettatura
+  non ricalcola nessuno degli stadi precedenti.
 - Se nella ricetta è scelta una pellicola, la sua risposta spettrale sostituisce
   il mix del filtro allo stadio 1.
 
@@ -137,12 +142,13 @@ Note:
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct Recipe {
     pub version: u32,
+    pub crop: CropParams,              // stadio 0
     pub filter: FilterParams,          // stadio 1
     pub film: Option<FilmParams>,      // stadi 1 e 4
     pub global: GlobalParams,          // stadio 2: tono + struttura
     pub control_points: Vec<ControlPoint>, // stadio 3
     pub toning: ToningParams,          // stadio 5
-    pub finishing: FinishingParams,    // stadio 6
+    pub finishing: FinishingParams,    // stadio 6: vignettatura
 }
 ```
 
@@ -225,6 +231,7 @@ aggiorna canvas ◄─ MemoryTexture ◄┘
 | D6 | Parametri spaziali in unità relative | Anteprima ed esportazione devono coincidere |
 | D7 | Editing non distruttivo con sidecar TOML | L'originale non viene mai toccato; il sidecar è leggibile e versionabile |
 | D8 | La pellicola sostituisce il filtro colorato allo stadio 1; la grana è una frazione del lato lungo, con rumore da hash della posizione | Una sola sorgente di risposta spettrale per volta. Il rumore deterministico fa sì che la stessa foto abbia sempre la stessa grana, e la frazione fa coincidere anteprima ed esportazione |
+| D9 | Il ritaglio è lo stadio 0, applicato alla sorgente prima di tutti gli altri, con il rettangolo in frazioni | Anteprima, esportazione e punti di controllo usano le stesse coordinate, perché le posizioni sono relative al fotogramma ritagliato. Costo: cambiare il ritaglio ricalcola tutti gli stadi, come un cambio di filtro |
 
 ---
 
@@ -243,7 +250,8 @@ aggiorna canvas ◄─ MemoryTexture ◄┘
 ### Versione 2
 - Pellicole: risposta spettrale, curve, grana
 - Viraggi e split toning
-- Finitura: vignettatura, bordi bruciati, cornici
+- Finitura: vignettatura (fatta), bordi bruciati, cornici
+- Ritaglio (stadio 0) con rapporti predefiniti, trascinando sulla tela (fatto)
 - Curve manuali
 - Control point
 - Preset dell'utente (salvataggio e importazione)

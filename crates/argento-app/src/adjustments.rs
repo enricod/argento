@@ -86,6 +86,7 @@ pub struct Adjustments {
     brightness: Slider,
     contrast: Slider,
     structure: Slider,
+    vignette: [Slider; 6],
 }
 
 impl Adjustments {
@@ -175,6 +176,28 @@ impl Adjustments {
             r.global.structure.amount = v
         });
 
+        // Stage 6: vignetting. The centre is in percent of the width and height.
+        let vignette = [
+            Slider::new("Amount", (-100.0, 100.0), &shared, |r, v| {
+                r.finishing.vignette.amount = v
+            }),
+            Slider::new("Midpoint", (0.0, 100.0), &shared, |r, v| {
+                r.finishing.vignette.midpoint = v
+            }),
+            Slider::new("Roundness", (-100.0, 100.0), &shared, |r, v| {
+                r.finishing.vignette.roundness = v
+            }),
+            Slider::new("Feather", (0.0, 100.0), &shared, |r, v| {
+                r.finishing.vignette.feather = v
+            }),
+            Slider::new("Centre horizontal", (0.0, 100.0), &shared, |r, v| {
+                r.finishing.vignette.centre_x = v
+            }),
+            Slider::new("Centre vertical", (0.0, 100.0), &shared, |r, v| {
+                r.finishing.vignette.centre_y = v
+            }),
+        ];
+
         let page = adw::PreferencesPage::new();
         page.add(&group(
             "Film",
@@ -193,6 +216,8 @@ impl Adjustments {
             &[brightness.row.upcast_ref(), contrast.row.upcast_ref()],
         ));
         page.add(&group("Structure", &[structure.row.upcast_ref()]));
+        let rows: Vec<&gtk::Widget> = vignette.iter().map(|s| s.row.upcast_ref()).collect();
+        page.add(&group("Vignetting", &rows));
 
         let adjustments = Self {
             page,
@@ -206,6 +231,7 @@ impl Adjustments {
             brightness,
             contrast,
             structure,
+            vignette,
         };
         adjustments.sync();
         adjustments
@@ -240,6 +266,18 @@ impl Adjustments {
         self.brightness.set(r.global.tone.brightness);
         self.contrast.set(r.global.tone.contrast);
         self.structure.set(r.global.structure.amount);
+        let v = r.finishing.vignette;
+        let values = [
+            v.amount,
+            v.midpoint,
+            v.roundness,
+            v.feather,
+            v.centre_x,
+            v.centre_y,
+        ];
+        for (slider, value) in self.vignette.iter().zip(values) {
+            slider.set(value);
+        }
         self.sensitive.update(&r);
         self.shared.syncing.set(false);
     }

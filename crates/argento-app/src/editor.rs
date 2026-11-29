@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
+use argento_core::ops::crop::CropParams;
 use argento_core::preset::Preset;
 use argento_core::recipe::Recipe;
 use argento_io::sidecar;
@@ -34,6 +35,8 @@ pub struct Editor {
     saving: Rc<Cell<bool>>,
     /// The recipe in the sidecar, as last read or written.
     saved: Rc<Cell<Recipe>>,
+    /// While the crop is being drawn, the preview shows the whole frame.
+    cropping: Rc<Cell<bool>>,
     adjustments: Rc<Adjustments>,
     presets: PresetBrowser,
     worker: Rc<Worker>,
@@ -65,6 +68,7 @@ impl Editor {
             photo: Rc::default(),
             saving: Rc::default(),
             saved: Rc::default(),
+            cropping: Rc::default(),
             adjustments: adjustments.clone(),
             presets: presets.clone(),
             worker,
@@ -85,6 +89,26 @@ impl Editor {
         editor
     }
 
+    /// Starts drawing a crop: the preview shows the whole frame until
+    /// [`Editor::end_crop`].
+    pub fn begin_crop(&self) {
+        self.cropping.set(true);
+        self.render(self.recipe());
+    }
+
+    /// Ends drawing a crop. With a new crop, the edit is shown cropped and
+    /// saved as a step of the history.
+    pub fn end_crop(&self, crop: Option<CropParams>) {
+        self.cropping.set(false);
+        if let Some(crop) = crop.filter(|&c| c != self.recipe().crop) {
+            self.recipe.borrow_mut().crop = crop;
+            self.render(self.recipe());
+            self.commit();
+        } else {
+            self.render(self.recipe());
+        }
+    }
+
     /// The photo being edited.
     pub fn photo(&self) -> Option<PathBuf> {
         self.photo.borrow().clone()
@@ -99,6 +123,7 @@ impl Editor {
     /// the sidecar exists but could not be read.
     pub fn open(&self, photo: &Path, recipe: Option<Recipe>, saving: bool) {
         self.commit();
+        self.cropping.set(false);
         let recipe = recipe.unwrap_or_default();
         *self.photo.borrow_mut() = Some(photo.to_owned());
         self.saving.set(saving);
@@ -107,7 +132,7 @@ impl Editor {
         *self.recipe.borrow_mut() = recipe;
         self.adjustments.sync();
         self.presets.unselect();
-        self.worker.render(recipe);
+        self.render(recipe);
         self.update_actions();
     }
 
@@ -119,7 +144,7 @@ impl Editor {
     /// After the user moved a control.
     fn edited(&self) {
         self.presets.unselect();
-        self.worker.render(self.recipe());
+        self.render(self.recipe());
         self.cancel_commit();
         let this = self.clone();
         let source = glib::timeout_add_local_once(SETTLE, move || {
@@ -133,7 +158,7 @@ impl Editor {
     fn choose(&self, preset: &Preset) {
         preset.apply(&mut self.recipe.borrow_mut());
         self.adjustments.sync();
-        self.worker.render(self.recipe());
+        self.render(self.recipe());
         self.commit();
     }
 
@@ -157,7 +182,7 @@ impl Editor {
         *self.recipe.borrow_mut() = recipe;
         self.adjustments.sync();
         self.presets.unselect();
-        self.worker.render(recipe);
+        self.render(recipe);
         self.update_actions();
         self.save();
     }
@@ -189,6 +214,15 @@ impl Editor {
                     .add_toast(adw::Toast::new(&format!("Cannot save the edit: {e}")));
             }
         }
+    }
+
+    /// Renders `recipe` as the preview. While a crop is being drawn, the whole
+    /// frame is rendered instead, so that the crop is drawn on all of it.
+    fn render(&self, mut recipe: Recipe) {
+        if self.cropping.get() {
+            recipe.crop = CropParams::default();
+        }
+        self.worker.render(recipe);
     }
 
     fn cancel_commit(&self) {

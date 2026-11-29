@@ -9,6 +9,8 @@ use gtk::gdk;
 #[derive(Clone)]
 pub struct Canvas {
     root: gtk::Stack,
+    /// The photo, with tools laid over it.
+    overlay: gtk::Overlay,
     picture: gtk::Picture,
     loading: adw::StatusPage,
     /// The photo as opened, and the latest preview of the edit.
@@ -40,12 +42,15 @@ impl Canvas {
             .build();
         root.set_size_request(200, -1);
         root.add_named(&empty, Some("empty"));
-        root.add_named(&picture, Some("photo"));
+        let overlay = gtk::Overlay::new();
+        overlay.set_child(Some(&picture));
+        root.add_named(&overlay, Some("photo"));
         root.add_named(&loading, Some("loading"));
         root.set_visible_child_name("empty");
 
         Self {
             root,
+            overlay,
             picture,
             loading,
             before: Rc::default(),
@@ -56,6 +61,16 @@ impl Canvas {
 
     pub fn widget(&self) -> &gtk::Stack {
         &self.root
+    }
+
+    /// The photo, as shown; tools lay their drawing over it.
+    pub fn picture(&self) -> &gtk::Picture {
+        &self.picture
+    }
+
+    /// Lays `child` over the photo.
+    pub fn add_overlay(&self, child: &impl gtk::prelude::IsA<gtk::Widget>) {
+        self.overlay.add_overlay(child);
     }
 
     /// Shows a new preview of the edit.

@@ -2,6 +2,7 @@
 
 mod adjustments;
 mod canvas;
+mod crop_tool;
 mod editor;
 mod histogram;
 mod history;
