@@ -15,6 +15,7 @@ use argento_io::sidecar::{self, SidecarError};
 
 use crate::adjustments::Adjustments;
 use crate::canvas::Canvas;
+use crate::crop_tool::CropTool;
 use crate::editor::Editor;
 use crate::histogram::Histogram;
 use crate::preset_browser::{self, PresetBrowser, THUMBNAIL_SIDE};
@@ -97,6 +98,13 @@ pub fn build(app: &adw::Application) -> MainWindow {
     header.set_title_widget(Some(&title));
     header.pack_start(&button("edit-undo-symbolic", "Undo", "win.undo"));
     header.pack_start(&button("edit-redo-symbolic", "Redo", "win.redo"));
+    header.pack_start(
+        &gtk::Button::builder()
+            .label("Crop")
+            .tooltip_text("Crop the photo")
+            .action_name("win.crop")
+            .build(),
+    );
     let before = gtk::ToggleButton::builder()
         .icon_name("view-dual-symbolic")
         .tooltip_text("Show Original")
@@ -142,6 +150,34 @@ pub fn build(app: &adw::Application) -> MainWindow {
             glib::Propagation::Proceed
         });
     }
+
+    // The crop tool is laid over the photo; the editor shows the whole frame while it
+    // is open, and keeps the rectangle chosen when it is done.
+    let crop = CropTool::new(
+        canvas.picture(),
+        {
+            let editor = editor.clone();
+            move |rect| editor.end_crop(Some(rect))
+        },
+        {
+            let editor = editor.clone();
+            move || editor.end_crop(None)
+        },
+    );
+    canvas.add_overlay(crop.area());
+    canvas.add_overlay(crop.bar());
+    let start_crop = {
+        let (editor, crop) = (editor.clone(), crop.clone());
+        gio::ActionEntry::builder("crop")
+            .activate(move |_: &adw::ApplicationWindow, _, _| {
+                if editor.photo().is_some() {
+                    editor.begin_crop();
+                    crop.begin(editor.recipe().crop);
+                }
+            })
+            .build()
+    };
+    window.add_action_entries([start_crop]);
 
     let export = gio::SimpleAction::new("export", None);
     export.set_enabled(false);
